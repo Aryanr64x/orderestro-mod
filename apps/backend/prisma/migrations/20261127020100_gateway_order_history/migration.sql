@@ -1,9 +1,13 @@
+-- Modified 2026-11-30 for OrderGenie: the function-level `SET app.sync_origin = '__skip'` needs
+-- superuser on Postgres 15+ (Supabase's `postgres` role is not). Same effect via set_config()
+-- around the synthetic UPDATE, restoring the previous value right after it.
 BEGIN;
 
 -- Only live or financially significant attempts need their order. Terminal
 -- attempts may already outlive it, including rows restored from older backups.
 CREATE OR REPLACE FUNCTION require_gateway_order() RETURNS trigger
-LANGUAGE plpgsql SET app.sync_origin = '__skip' AS $$
+LANGUAGE plpgsql AS $$
+DECLARE prev_origin text; order_found boolean;
 BEGIN
   IF NOT (NEW.status::text = ANY(TG_ARGV)) THEN RETURN NULL; END IF;
   IF TG_OP = 'UPDATE' AND OLD."orderId" = NEW."orderId"
@@ -13,8 +17,12 @@ BEGIN
   -- older REPEATABLE READ snapshot must retry, even if the child committed
   -- before the DELETE began. No business field changes. The function-local
   -- sync setting suppresses only this synthetic update, not the gateway row.
+  prev_origin := coalesce(current_setting('app.sync_origin', true), '');
+  PERFORM set_config('app.sync_origin', '__skip', true);
   UPDATE orders SET "updatedAt" = "updatedAt" WHERE id = NEW."orderId";
-  IF NOT FOUND THEN
+  order_found := FOUND;  -- before PERFORM, which resets FOUND
+  PERFORM set_config('app.sync_origin', prev_origin, true);
+  IF NOT order_found THEN
     RAISE foreign_key_violation USING CONSTRAINT = 'gateway_order_history',
       MESSAGE = format('insert or update on table "%s" violates foreign key constraint "gateway_order_history"', TG_TABLE_NAME),
       DETAIL = 'Protected gateway activity requires an existing order.';

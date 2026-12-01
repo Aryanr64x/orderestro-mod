@@ -1,3 +1,6 @@
+-- Modified 2026-11-30 for OrderGenie: 'public'::regnamespace -> current_schema()::regnamespace,
+-- so the change-log triggers only cover OrderRestro's own schema when it shares a Postgres
+-- database with other apps (DATABASE_URL ...?schema=orderrestro). No change when the schema is public.
 -- Two-way server sync: a generic row-level change log written by triggers on
 -- every business table, so new tables are covered without per-model code.
 -- Nothing is logged until sync_state.enabled is true (plain installs pay only
@@ -80,7 +83,7 @@ BEGIN
            (SELECT string_agg(quote_literal(a.attname), ',' ORDER BY a.attnum)
               FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY (k.conkey)) AS pkargs
       FROM pg_class c JOIN pg_constraint k ON k.conrelid = c.oid AND k.contype = 'p'
-     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND sync_is_synced_table(c.relname)
+     WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r' AND sync_is_synced_table(c.relname)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = r.oid AND tgname = 'sync_log') THEN
       EXECUTE format('CREATE TRIGGER sync_log AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION sync_log_change(%s)', r.relname, r.pkargs);
@@ -100,7 +103,7 @@ BEGIN
            (SELECT string_agg(format('%L, t.%I', a.attname, a.attname), ',' ORDER BY a.attnum)
               FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY (k.conkey)) AS pkexpr
       FROM pg_class c JOIN pg_constraint k ON k.conrelid = c.oid AND k.contype = 'p'
-     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND sync_is_synced_table(c.relname)
+     WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r' AND sync_is_synced_table(c.relname)
   LOOP
     EXECUTE format(
       'INSERT INTO sync_changes (tbl, pk, "pkKey", op, row, ts, origin)

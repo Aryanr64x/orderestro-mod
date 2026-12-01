@@ -199,19 +199,21 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     return r[0].m;
   }
 
+  // Modified 2026-11-30 for OrderGenie: current_schema() instead of 'public', so sync only sees
+  // OrderRestro's own schema when the database is shared (DATABASE_URL ...?schema=orderrestro).
   private async tableMeta(): Promise<Map<string, TableMeta>> {
     if (this.meta) return this.meta;
     const cols = await this.prisma.$queryRawUnsafe<{ t: string; c: string }[]>(
       `SELECT c.relname AS t, a.attname AS c FROM pg_class c
          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND sync_is_synced_table(c.relname)
+        WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r' AND sync_is_synced_table(c.relname)
         ORDER BY c.relname, a.attnum`,
     );
     const pks = await this.prisma.$queryRawUnsafe<{ t: string; c: string }[]>(
       `SELECT c.relname AS t, a.attname AS c FROM pg_constraint k
          JOIN pg_class c ON c.oid = k.conrelid
          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (k.conkey)
-        WHERE k.contype = 'p' AND c.relnamespace = 'public'::regnamespace`,
+        WHERE k.contype = 'p' AND c.relnamespace = current_schema()::regnamespace`,
     );
     const m = new Map<string, TableMeta>();
     for (const { t, c } of cols) {

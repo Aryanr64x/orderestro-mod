@@ -362,7 +362,16 @@ export class WebhooksService {
           },
           // Connect to the address we already vetted; TLS still validates
           // the certificate against the real hostname.
-          lookup: (_host, _opts, cb) => cb(null, address, family),
+          // Modified 2026-11-30 for OrderGenie: Node 20+ (autoSelectFamily) calls lookup with
+          // { all: true } and expects an array; answering in the single-address form made
+          // every delivery fail with "Invalid IP address: undefined".
+          lookup: (_host, opts, cb) =>
+            (opts as { all?: boolean } | undefined)?.all
+              ? (cb as unknown as (e: null, a: { address: string; family: number }[]) => void)(
+                  null,
+                  [{ address, family }],
+                )
+              : cb(null, address, family),
         },
         (res) => {
           res.resume(); // we never read the response body
